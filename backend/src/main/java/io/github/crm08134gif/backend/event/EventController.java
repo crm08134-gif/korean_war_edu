@@ -1,7 +1,6 @@
 package io.github.crm08134gif.backend.event;
 
-import io.github.crm08134gif.backend.common.GzipJson;
-import java.util.List;
+import io.github.crm08134gif.backend.common.CachedJson;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -22,11 +21,8 @@ public class EventController {
     private final boolean includeDrafts;
     private final boolean cacheEnabled;
 
-    // 메모리에 둔 응답. 적재기가 모두 끝난 뒤 한 번 채운다. 비어 있으면(null) DB에서 읽는다
-    private volatile List<EventResponse> cached;
-
-    // 같은 목록을 미리 gzip한 바이트. gzip을 받는 클라이언트에게 그대로 준다
-    private volatile byte[] cachedGzip;
+    // 메모리에 둔 응답(평문·gzip 바이트와 지문). 적재기가 모두 끝난 뒤 한 번 채운다. 비어 있으면(null) DB에서 읽는다
+    private volatile CachedJson cached;
 
     EventController(EventRepository repository,
                     JsonMapper json,
@@ -42,21 +38,16 @@ public class EventController {
     @EventListener(ApplicationReadyEvent.class)
     void fillCache() {
         if (cacheEnabled) {
-            cached = List.copyOf(repository.findAll(includeDrafts));
-            cachedGzip = GzipJson.gzip(json, cached);
+            cached = CachedJson.of(json, repository.findAll(includeDrafts));
         }
     }
 
     @GetMapping
     ResponseEntity<?> list(@RequestHeader(value = HttpHeaders.ACCEPT_ENCODING, required = false) String acceptEncoding) {
-        byte[] gzipped = cachedGzip;
-        if (gzipped != null && GzipJson.accepts(acceptEncoding)) {
-            return GzipJson.response(gzipped);
+        CachedJson result = cached;
+        if (result != null) {
+            return result.response(acceptEncoding);
         }
-        List<EventResponse> result = cached;
-        if (result == null) {
-            result = repository.findAll(includeDrafts);
-        }
-        return ResponseEntity.ok(result);
+        return ResponseEntity.ok(repository.findAll(includeDrafts));
     }
 }

@@ -13,6 +13,11 @@ spring:
     hibernate:
       # 테이블은 Flyway가 만들고, Hibernate는 엔티티와 테이블이 맞는지 검사만 한다
       ddl-auto: validate
+  threads:
+    # 가상 스레드(Java 21+): 외부 응답(AI 질문의 구글 호출)을 기다리는 동안 OS 스레드를 놓아준다.
+    # 끄면 Tomcat 스레드 최대 200개가 기다리는 질문에 묶여 상관없는 요청까지 줄을 선다(실험 7: 질문 초당 약 67에서 첫 화면이 멈춤)
+    virtual:
+      enabled: true
   mvc:
     # 오류를 {"status":409,"detail":"..."} 형식(RFC 9457)으로 낸다
     problemdetails:
@@ -54,6 +59,8 @@ chat:
   gemini-api-key: ${GEMINI_API_KEY:}
   # 무료 등급에서 쓸 수 있는 Flash 모델
   model: gemini-3.5-flash-lite
+  # Gemini API 주소. 부하 실험에서만 가짜 서버로 바꾼다
+  gemini-base-url: https://generativelanguage.googleapis.com/v1beta
   # 회원 한 명이 하루(한국 날짜)에 할 수 있는 질문 수
   daily-limit: 20
   # 모든 회원을 합친 하루 질문 수. 구글 무료 한도보다 낮게 둔다

@@ -19,13 +19,16 @@ class GeminiClient {
     private final String apiKey;
     private final String model;
 
-    GeminiClient(@Value("${chat.gemini-api-key}") String apiKey, @Value("${chat.model}") String model) {
+    // baseUrl은 설정(chat.gemini-base-url)으로 받는다. 기본값은 구글 주소이고,
+    // 부하 실험에서는 일부러 늦게 답하는 가짜 서버 주소로 바꿔 쓴다(실험 7)
+    GeminiClient(@Value("${chat.gemini-api-key}") String apiKey, @Value("${chat.model}") String model,
+                 @Value("${chat.gemini-base-url}") String baseUrl) {
         // 구글이 늦게 답하면 무한정 기다리지 않는다. 연결 5초, 답 30초
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));
         factory.setReadTimeout(Duration.ofSeconds(30));
         this.rest = RestClient.builder()
-                .baseUrl("https://generativelanguage.googleapis.com/v1beta")
+                .baseUrl(baseUrl)
                 .requestFactory(factory)
                 .build();
         this.apiKey = apiKey;

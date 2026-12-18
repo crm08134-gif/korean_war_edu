@@ -51,8 +51,13 @@ export type PostDetail = {
   mine: boolean;
   createdAt: string;
   updatedAt: string | null;
+  // 댓글은 첫 페이지(50개)만 온다. 나머지는 commentNextCursor로 fetchComments
+  commentCount: number;
   comments: CommentView[];
+  commentNextCursor: number | null;
 };
+
+export type CommentPage = { comments: CommentView[]; nextCursor: number | null };
 
 // 읽기는 공개다. 다만 만료된 로그인 쿠키가 남아 있으면 401이 오는데, apiFetch가 갱신을 시도하고
 // 그것도 실패하면 서버가 쿠키를 지운다. 그때는 비로그인으로 한 번 더 읽는다
@@ -80,6 +85,13 @@ export async function fetchPost(id: number, signal?: AbortSignal): Promise<PostD
   const res = await read(`/api/posts/${id}`, signal);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`GET /api/posts/${id} ${res.status}`);
+  return res.json();
+}
+
+// 댓글 "더 보기". cursor는 지난 페이지의 마지막 댓글 id
+export async function fetchComments(postId: number, cursor: number): Promise<CommentPage> {
+  const res = await read(`/api/posts/${postId}/comments?cursor=${cursor}`);
+  if (!res.ok) throw new Error(`GET /api/posts/${postId}/comments ${res.status}`);
   return res.json();
 }
 

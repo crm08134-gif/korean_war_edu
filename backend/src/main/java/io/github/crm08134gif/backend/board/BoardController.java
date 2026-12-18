@@ -45,6 +45,13 @@ class BoardController {
         return service.detail(id, viewer(jwt));
     }
 
+    // 댓글 "더 보기". 글 본문(detail)에 첫 페이지가 함께 오고, 그다음부터 여기서 받는다
+    @GetMapping("/posts/{id}/comments")
+    CommentPage comments(@PathVariable long id, @RequestParam long cursor,
+                         @AuthenticationPrincipal Jwt jwt) {
+        return service.comments(id, cursor, viewer(jwt));
+    }
+
     // ---------- 글 ----------
 
     @PostMapping("/posts")

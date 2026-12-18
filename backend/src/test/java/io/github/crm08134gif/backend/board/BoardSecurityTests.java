@@ -247,4 +247,49 @@ class BoardSecurityTests {
         assertThat(mvc.get().uri("/api/posts/" + id)).hasStatusOk()
                 .bodyJson().extractingPath("$.likes").isEqualTo(0);
     }
+
+    // ---------- 댓글 페이지 (실험 8: 댓글이 많은 글도 한 번에 50개씩) ----------
+
+    @Test
+    void 댓글은_50개씩_나눠_보내고_더_보기는_로그인_없이_읽힌다() {
+        Writer w = writer("s");
+        long id = post(w);
+        jdbc.sql("""
+                INSERT INTO comment (post_id, author_id, body, status, created_at)
+                SELECT :post, :author, '댓글 ' || g, 'VISIBLE', now() FROM generate_series(1, 120) g
+                """).param("post", id).param("author", w.id()).update();
+        long first = jdbc.sql("SELECT min(id) FROM comment WHERE post_id = :post").param("post", id)
+                .query(Long.class).single();
+
+        // 본문에는 첫 50개와 전체 개수, 다음 페이지 커서(50번째 댓글 id)
+        String detail = "/api/posts/" + id;
+        assertThat(mvc.get().uri(detail)).bodyJson().extractingPath("$.commentCount").isEqualTo(120);
+        assertThat(mvc.get().uri(detail)).bodyJson().extractingPath("$.comments.length()").isEqualTo(50);
+        assertThat(mvc.get().uri(detail)).bodyJson().extractingPath("$.commentNextCursor").isEqualTo((int) (first + 49));
+
+        // 다음 50개 (로그인 없이)
+        String second = "/api/posts/" + id + "/comments?cursor=" + (first + 49);
+        assertThat(mvc.get().uri(second)).hasStatusOk();
+        assertThat(mvc.get().uri(second)).bodyJson().extractingPath("$.comments.length()").isEqualTo(50);
+        assertThat(mvc.get().uri(second)).bodyJson().extractingPath("$.comments[0].id").isEqualTo((int) (first + 50));
+        assertThat(mvc.get().uri(second)).bodyJson().extractingPath("$.nextCursor").isEqualTo((int) (first + 99));
+
+        // 마지막 20개. 다음이 없으면 nextCursor가 null
+        String last = "/api/posts/" + id + "/comments?cursor=" + (first + 99);
+        assertThat(mvc.get().uri(last)).bodyJson().extractingPath("$.comments.length()").isEqualTo(20);
+        assertThat(mvc.get().uri(last)).bodyJson().extractingPath("$.nextCursor").isNull();
+    }
+
+    @Test
+    void 댓글_더_보기는_GET만_열리고_지운_글은_404() {
+        Writer w = writer("t");
+        long id = post(w);
+        // 같은 주소의 POST(댓글 쓰기)는 여전히 로그인이 필요하다
+        assertThat(json(mvc.post().uri("/api/posts/" + id + "/comments"), "{\"body\":\"댓글\"}")
+                .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
+                .hasStatus(HttpStatus.UNAUTHORIZED);
+        // 지우기는 실제 API로 한다 (지운 글의 DB 상태를 손으로 만들지 않는다)
+        assertThat(as(mvc.delete().uri("/api/posts/" + id), w)).hasStatus(HttpStatus.NO_CONTENT);
+        assertThat(mvc.get().uri("/api/posts/" + id + "/comments?cursor=0")).hasStatus(HttpStatus.NOT_FOUND);
+    }
 }

@@ -288,7 +288,8 @@ class BoardSecurityTests {
         assertThat(json(mvc.post().uri("/api/posts/" + id + "/comments"), "{\"body\":\"댓글\"}")
                 .cookie(new Cookie("XSRF-TOKEN", CSRF)).header("X-XSRF-TOKEN", CSRF))
                 .hasStatus(HttpStatus.UNAUTHORIZED);
-        sql("UPDATE post SET deleted_at = now() WHERE id = :id", id);
+        // 지우기는 실제 API로 한다 (지운 글의 DB 상태를 손으로 만들지 않는다)
+        assertThat(as(mvc.delete().uri("/api/posts/" + id), w)).hasStatus(HttpStatus.NO_CONTENT);
         assertThat(mvc.get().uri("/api/posts/" + id + "/comments?cursor=0")).hasStatus(HttpStatus.NOT_FOUND);
     }
 }

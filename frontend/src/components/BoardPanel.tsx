@@ -12,6 +12,7 @@ import {
   deletePost,
   editComment,
   editPost,
+  fetchComments,
   fetchPost,
   fetchPosts,
   fetchQueue,
@@ -587,8 +588,29 @@ function Comments({
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // 댓글은 50개씩 받는다. 글을 다시 읽으면(post가 바뀌면) 첫 페이지부터 다시 시작한다
+  const [list, setList] = useState({ post, items: post.comments, nextCursor: post.commentNextCursor, count: post.commentCount });
+  const [loadingMore, setLoadingMore] = useState(false);
+  if (list.post !== post) {
+    setList({ post, items: post.comments, nextCursor: post.commentNextCursor, count: post.commentCount });
+  }
   // 가려진 글에는 댓글을 달 수 없다 (서버도 막는다)
   const closed = post.blinded;
+
+  const more = () => {
+    if (list.nextCursor === null) return;
+    setLoadingMore(true);
+    fetchComments(post.id, list.nextCursor)
+      .then((page) => setList((l) => ({ ...l, items: [...l.items, ...page.comments], nextCursor: page.nextCursor })))
+      .catch((e: unknown) => console.error(e))
+      .finally(() => setLoadingMore(false));
+  };
+
+  // 공감·고치기·지우기는 그 댓글만 바꾼다. 글 전체를 다시 읽으면 "더 보기"로 받은 댓글이 사라지기 때문이다
+  const replace = (next: CommentView) =>
+    setList((l) => ({ ...l, items: l.items.map((c) => (c.id === next.id ? next : c)) }));
+  const remove = (id: number) =>
+    setList((l) => ({ ...l, items: l.items.filter((c) => c.id !== id), count: l.count - 1 }));
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -608,23 +630,35 @@ function Comments({
   return (
     <section className="flex flex-col gap-3 border-t border-rule-soft pt-4">
       <h4 className="text-[15px] font-bold">
-        댓글 <span className="text-muted tabular-nums">{post.comments.length}</span>
+        댓글 <span className="text-muted tabular-nums">{list.count}</span>
       </h4>
 
-      {post.comments.length > 0 && (
+      {list.items.length > 0 && (
         <ul className="flex flex-col gap-3">
-          {post.comments.map((comment) => (
+          {list.items.map((comment) => (
             <li key={comment.id}>
               <CommentItem
                 comment={comment}
                 canWrite={canWrite}
                 onNeedLogin={onNeedLogin}
                 onReport={() => onReport(comment.id)}
-                onChanged={onChanged}
+                onUpdated={replace}
+                onRemoved={() => remove(comment.id)}
               />
             </li>
           ))}
         </ul>
+      )}
+
+      {list.nextCursor !== null && (
+        <button
+          type="button"
+          onClick={more}
+          disabled={loadingMore}
+          className="h-11 rounded-full bg-fill text-sm font-bold disabled:opacity-45"
+        >
+          {loadingMore ? "불러오는 중…" : `댓글 더 보기 (${Math.max(list.count - list.items.length, 0)})`}
+        </button>
       )}
 
       {!closed &&
@@ -672,13 +706,15 @@ function CommentItem({
   canWrite,
   onNeedLogin,
   onReport,
-  onChanged,
+  onUpdated,
+  onRemoved,
 }: {
   comment: CommentView;
   canWrite: boolean;
   onNeedLogin: () => void;
   onReport: () => void;
-  onChanged: () => void;
+  onUpdated: (next: CommentView) => void;
+  onRemoved: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.body ?? "");
@@ -686,7 +722,8 @@ function CommentItem({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const act = async (task: () => ReturnType<typeof deleteComment>) => {
+  // 요청이 성공하면 then으로 이 댓글만 화면에서 바꾼다 (서버는 204만 돌려주므로 바뀐 값은 우리가 안다)
+  const act = async (task: () => ReturnType<typeof deleteComment>, then: () => void) => {
     setBusy(true);
     setError(null);
     const result = await task();
@@ -697,7 +734,7 @@ function CommentItem({
     }
     setEditing(false);
     setConfirmDelete(false);
-    onChanged();
+    then();
   };
 
   const toggleLike = () => {
@@ -705,7 +742,11 @@ function CommentItem({
       onNeedLogin();
       return;
     }
-    void act(() => setCommentLike(comment.id, !comment.liked));
+    const liked = !comment.liked;
+    void act(
+      () => setCommentLike(comment.id, liked),
+      () => onUpdated({ ...comment, liked, likes: comment.likes + (liked ? 1 : -1) }),
+    );
   };
 
   return (
@@ -719,7 +760,12 @@ function CommentItem({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (draft.trim()) void act(() => editComment(comment.id, draft));
+            const body = draft.trim();
+            if (body)
+              void act(
+                () => editComment(comment.id, draft),
+                () => onUpdated({ ...comment, body, updatedAt: new Date().toISOString() }),
+              );
           }}
           className="flex flex-col gap-2"
         >
@@ -803,7 +849,7 @@ function CommentItem({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void act(() => deleteComment(comment.id))}
+                onClick={() => void act(() => deleteComment(comment.id), onRemoved)}
                 className="h-9 rounded-full px-2 text-xs font-bold text-[#b3261e]"
               >
                 지우기

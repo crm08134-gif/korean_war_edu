@@ -19,6 +19,8 @@ public class BoardService {
     private static final Duration MINUTE = Duration.ofMinutes(1);
     private static final Duration DAY = Duration.ofDays(1);
     private static final int PAGE_SIZE = 20;
+    // 댓글 한 페이지. 댓글이 수천 개인 글도 요청 하나가 다루는 양은 이만큼이다 (실험 8)
+    private static final int COMMENT_PAGE_SIZE = 50;
     private static final String WITHDRAWN = "탈퇴한 사용자";
 
     private final PostRepository posts;
@@ -68,27 +70,16 @@ public class BoardService {
 
     @Transactional(readOnly = true)
     public PostDetail detail(long postId, Long viewerId) {
-        Post post = posts.findWithAuthor(postId).orElse(null);
-        if (post == null || post.isDeleted()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "글을 찾을 수 없습니다");
-        }
-        List<Comment> rows = comments.findByPost(postId);
-
+        Post post = visiblePost(postId);
         LikeCount postLikes = likes.postCounts(List.of(postId), viewerId).get(postId);
-        List<Long> commentIds = new ArrayList<>();
-        for (Comment c : rows) {
-            commentIds.add(c.getId());
-        }
-        Map<Long, LikeCount> commentLikes = likes.commentCounts(commentIds, viewerId);
+        long commentCount = comments.countByPost_IdAndDeletedAtIsNull(postId);
+        // 댓글은 첫 페이지만. 0보다 큰 id부터 = 처음부터
+        CommentPage first = commentPage(postId, 0, viewerId);
 
         boolean mine = post.isWrittenBy(viewerId);
         boolean blinded = post.getStatus() == PostStatus.BLINDED;
         // 가려진 글은 화면에서 숨기는 게 아니라 서버가 내용을 아예 보내지 않는다. 작성자 본인에게만 보낸다
         boolean hidden = blinded && !mine;
-        List<CommentView> views = new ArrayList<>();
-        for (Comment c : rows) {
-            views.add(view(c, commentLikes.get(c.getId()), viewerId));
-        }
 
         // 인수 순서는 PostDetail의 칸 순서와 같아야 한다 (같은 String끼리는 바뀌어도 컴파일 오류가 안 난다)
         return new PostDetail(
@@ -97,7 +88,45 @@ public class BoardService {
             hidden ? null : post.getBody(),
             authorName(post.getAuthor()),
             blinded, likeCount(postLikes), liked(postLikes), mine,
-            post.getCreatedAt(), post.getUpdatedAt(), views);
+            post.getCreatedAt(), post.getUpdatedAt(),
+            commentCount, first.comments(), first.nextCursor());
+    }
+
+    // 댓글 "더 보기". cursor는 지난 페이지의 마지막 댓글 id
+    @Transactional(readOnly = true)
+    public CommentPage comments(long postId, long cursor, Long viewerId) {
+        visiblePost(postId);
+        return commentPage(postId, cursor, viewerId);
+    }
+
+    // 없거나 지운 글이면 404
+    private Post visiblePost(long postId) {
+        Post post = posts.findWithAuthor(postId).orElse(null);
+        if (post == null || post.isDeleted()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "글을 찾을 수 없습니다");
+        }
+        return post;
+    }
+
+    // after보다 큰 id의 댓글 한 페이지와, 그 댓글들의 공감 수 (쿼리 두 번)
+    private CommentPage commentPage(long postId, long after, Long viewerId) {
+        // 하나 더 읽어서 다음 페이지가 있는지 본다 (글 목록과 같은 방식)
+        List<Comment> rows = comments.findPage(postId, after, Limit.of(COMMENT_PAGE_SIZE + 1));
+        boolean hasNext = rows.size() > COMMENT_PAGE_SIZE;
+        List<Comment> page = hasNext ? rows.subList(0, COMMENT_PAGE_SIZE) : rows;
+
+        List<Long> commentIds = new ArrayList<>();
+        for (Comment c : page) {
+            commentIds.add(c.getId());
+        }
+        Map<Long, LikeCount> commentLikes = likes.commentCounts(commentIds, viewerId);
+
+        List<CommentView> views = new ArrayList<>();
+        for (Comment c : page) {
+            views.add(view(c, commentLikes.get(c.getId()), viewerId));
+        }
+        Long nextCursor = hasNext ? page.getLast().getId() : null;
+        return new CommentPage(views, nextCursor);
     }
 
     // ---------- 글 ----------

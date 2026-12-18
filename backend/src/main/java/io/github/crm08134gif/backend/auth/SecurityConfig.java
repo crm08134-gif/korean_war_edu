@@ -63,8 +63,9 @@ class SecurityConfig {
                                 "/api/snapshots", "/api/events", "/api/stories", "/api/countries", "/api/battles", "/api/votes", "/api/me").permitAll()
                         // 게시판 읽기는 공개. GET만 연다 (같은 주소의 POST·PATCH·DELETE는 아래 authenticated에 걸린다)
                         // CookieBearerTokenResolver의 건너뛰기 목록에는 넣지 않는다: "내 글", "내 공감", 가려진 내 글 내용에 로그인 정보가 필요하다
-                        // "/*"는 경로 한 칸만. /api/posts/5는 열리고 /api/posts/5/comments는 안 열린다
-                        .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*").permitAll()
+                        // "/*"는 경로 한 칸만. /api/posts/5는 열리고 /api/posts/5/like 같은 주소는 안 열린다
+                        // /api/posts/5/comments는 GET(댓글 더 보기)만 연다. 같은 주소의 POST(댓글 쓰기)는 로그인이 필요하다
+                        .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*", "/api/posts/*/comments").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // /actuator/prometheus: 부하 실험 때 Prometheus가 지표를 가져간다.
                         // 운영에서는 이 주소를 열지 않고(노출 기본값은 health뿐) Caddy도 /actuator를 backend로 보내지 않는다
